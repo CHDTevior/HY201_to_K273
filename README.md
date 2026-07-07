@@ -14,6 +14,9 @@ https://github.com/nv-tlabs/kimodo
 
 target smoke output:
 /mnt/afs/UMO_debug/eval_runs/hy201_to_kimodo273_motionfix_smoke/data
+
+target full MotionFix output:
+/mnt/afs/mogo_base/datasets/MotionFix/kimodo273_from_hy201_smplx22
 ```
 
 ## Representation Contract
@@ -119,17 +122,17 @@ black arrow: HY root local +Z or Kimodo hips-based heading
 
 ## Full Conversion
 
-After smoke QA passes:
+The MotionFix HY201 dataset has already been fully converted here:
+
+```text
+/mnt/afs/mogo_base/datasets/MotionFix/kimodo273_from_hy201_smplx22
+```
+
+Reproduce it with:
 
 ```bash
 cd /mnt/afs/UMO_debug/hy201_to_kimodo273
-PYTHONPATH=. /root/miniconda3/envs/mogo/bin/python -m hy201_to_kimodo273.convert \
-  --input-root /mnt/afs/mogo_base/datasets/MotionFix/hymotion201_o6dp_hml272 \
-  --output-root /mnt/afs/mogo_base/datasets/MotionFix/kimodo273_from_hy201_smplx22 \
-  --pattern "**/*.npy" \
-  --kimodo-root /mnt/afs/UMO_debug/outside_material/kimodo \
-  --fps 30 \
-  --force
+bash scripts/convert_motionfix_full.sh
 ```
 
 The converter writes:
@@ -139,6 +142,44 @@ manifest.jsonl
 conversion_summary.json
 stats/Mean.npy
 stats/Std.npy
+```
+
+Current full conversion summary:
+
+```text
+source: /mnt/afs/mogo_base/datasets/MotionFix/hymotion201_o6dp_hml272
+target: /mnt/afs/mogo_base/datasets/MotionFix/kimodo273_from_hy201_smplx22
+files: 13460
+frames: 1489149
+splits: train=10774, val=660, test=2026
+stats: /mnt/afs/mogo_base/datasets/MotionFix/kimodo273_from_hy201_smplx22/stats/{Mean.npy,Std.npy}
+```
+
+Full numeric audit:
+
+```bash
+cd /mnt/afs/UMO_debug/hy201_to_kimodo273
+bash scripts/audit_motionfix_full.sh
+```
+
+Full audit output:
+
+```text
+/mnt/afs/UMO_debug/eval_runs/hy201_to_kimodo273_motionfix_full/audit_summary.json
+```
+
+Key full-QA result:
+
+```text
+bad_shape: []
+non_finite: []
+heading_norm_abs_err_max: 4.5053e-08
+global_rot_orthogonality_abs_err_max: 1.1102e-15
+foot_contact_min/max: 0.0 / 1.0
+foot_contact_non_binary_frames: 0
+inverse_source_root_abs_err_max: 3.7253e-09
+inverse_local_rot_abs_err_max: 4.7684e-07
+inverse_pos_rotation_vs_position_abs_err_max: 7.7486e-07
 ```
 
 ## Dataset Loader

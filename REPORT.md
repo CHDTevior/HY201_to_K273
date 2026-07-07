@@ -1,6 +1,6 @@
 # HY201 to Kimodo273 Conversion Report
 
-Status: smoke conversion and QA passed on MotionFix HY201 validation samples.
+Status: full MotionFix HY201 -> Kimodo273 conversion and QA completed.
 
 ## Inputs and References
 
@@ -23,6 +23,12 @@ Source HY201 dataset:
 
 ```text
 /mnt/afs/mogo_base/datasets/MotionFix/hymotion201_o6dp_hml272
+```
+
+Converted Kimodo273 dataset:
+
+```text
+/mnt/afs/mogo_base/datasets/MotionFix/kimodo273_from_hy201_smplx22
 ```
 
 This conversion repo:
@@ -105,6 +111,63 @@ HY201 `[135:201]` auxiliary positions are not used to construct Kimodo273. They
 are audited only as a reference, because they came from the previous 272/HY
 conversion skeleton and are not Kimodo's official SMPLX22 rest skeleton.
 
+## Full Conversion
+
+Command:
+
+```bash
+cd /mnt/afs/UMO_debug/hy201_to_kimodo273
+bash scripts/convert_motionfix_full.sh
+```
+
+Output:
+
+```text
+/mnt/afs/mogo_base/datasets/MotionFix/kimodo273_from_hy201_smplx22
+/mnt/afs/mogo_base/datasets/MotionFix/kimodo273_from_hy201_smplx22/manifest.jsonl
+/mnt/afs/mogo_base/datasets/MotionFix/kimodo273_from_hy201_smplx22/conversion_summary.json
+/mnt/afs/mogo_base/datasets/MotionFix/kimodo273_from_hy201_smplx22/stats/Mean.npy
+/mnt/afs/mogo_base/datasets/MotionFix/kimodo273_from_hy201_smplx22/stats/Std.npy
+```
+
+Summary:
+
+```text
+files_converted: 13460
+frames_converted: 1489149
+train files: 10774
+val files: 660
+test files: 2026
+shape per clip: [T,273]
+fps: 30
+```
+
+Stats:
+
+```text
+Mean.npy shape: (273,), float32
+Std.npy shape: (273,), float32
+Std min/max: 0.0215856 / 0.6593291
+```
+
+Loader check:
+
+```bash
+cd /mnt/afs/UMO_debug/hy201_to_kimodo273
+PYTHONPATH=. /root/miniconda3/envs/mogo/bin/python -m hy201_to_kimodo273.dataset \
+  --root /mnt/afs/mogo_base/datasets/MotionFix/kimodo273_from_hy201_smplx22 \
+  --split train \
+  --index 0
+```
+
+Observed:
+
+```text
+clips: 10774
+relative_path: train/000000_source.npy
+motion_shape: [120, 273]
+```
+
 ## Smoke Conversion
 
 Command:
@@ -143,7 +206,68 @@ frames: 721
 shape per clip: [T,273]
 ```
 
-## Numeric QA
+## Full Numeric QA
+
+Command:
+
+```bash
+cd /mnt/afs/UMO_debug/hy201_to_kimodo273
+bash scripts/audit_motionfix_full.sh
+```
+
+Audit JSON:
+
+```text
+/mnt/afs/UMO_debug/eval_runs/hy201_to_kimodo273_motionfix_full/audit_summary.json
+```
+
+Key results:
+
+```text
+files_checked: 13460
+frames_checked: 1489149
+bad_shape: []
+non_finite: []
+global_min/max: -12.3158 / 13.9145
+abs_max: 13.9145
+heading_norm_abs_err_max: 4.5053e-08
+global_rot_orthogonality_abs_err_max: 1.1102e-15
+foot_contact_min/max: 0.0 / 1.0
+foot_contact_mean: 0.8274
+foot_contact_non_binary_frames: 0
+inverse_root_abs_err_max: 0.0
+inverse_source_root_abs_err_max: 3.7253e-09
+inverse_local_rot_abs_err_max: 4.7684e-07
+inverse_pos_rotation_vs_position_abs_err_max: 7.7486e-07
+```
+
+Range checks:
+
+```text
+smooth_root_min: [-3.9466, 0.0257, -3.7536]
+smooth_root_max: [4.3059, 1.6694, 5.0215]
+local_joints_pos_min: [-1.1575, -0.1108, -1.0992]
+local_joints_pos_max: [1.1139, 2.4883, 1.1211]
+velocity_min: [-10.1824, -12.3158, -10.2905]
+velocity_max: [9.2693, 13.9145, 13.3450]
+```
+
+Interpretation: the full converted dataset has valid shapes and finite values,
+binary contacts, normalized heading vectors, and orthogonal Kimodo 6D rotations.
+Official Kimodo inverse recovers the source HY root translations and local
+rotations to float precision on the audited inverse subset.
+
+Auxiliary-position comparison:
+
+```text
+hy_aux_vs_kimodo_local_pos_l2_mean: 0.1247 m
+hy_aux_vs_kimodo_local_pos_l2_p95: 0.4581 m
+```
+
+This remains an expected skeleton/rest-pose asset mismatch and is not treated
+as a failure.
+
+## Smoke Numeric QA
 
 Command:
 
@@ -226,17 +350,12 @@ First visual check shows upright motions, consistent Y-up/XZ-ground display,
 and no obvious global axis flip. Kimodo skeleton proportions differ from HY
 WoodenMesh as expected.
 
-## Next Step
+## Handoff Verdict
 
-Run full MotionFix HY201 conversion after the smoke result is accepted:
+The current MotionFix HY201 -> Kimodo273 pipeline is ready for downstream use
+or for packaging into a remote HY201-to-Kimodo repository. The data path to use
+is:
 
-```bash
-cd /mnt/afs/UMO_debug/hy201_to_kimodo273
-PYTHONPATH=. /root/miniconda3/envs/mogo/bin/python -m hy201_to_kimodo273.convert \
-  --input-root /mnt/afs/mogo_base/datasets/MotionFix/hymotion201_o6dp_hml272 \
-  --output-root /mnt/afs/mogo_base/datasets/MotionFix/kimodo273_from_hy201_smplx22 \
-  --pattern "**/*.npy" \
-  --kimodo-root /mnt/afs/UMO_debug/outside_material/kimodo \
-  --fps 30 \
-  --force
+```text
+/mnt/afs/mogo_base/datasets/MotionFix/kimodo273_from_hy201_smplx22
 ```
