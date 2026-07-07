@@ -8,6 +8,7 @@ Guide:
 
 ```text
 /mnt/afs/UMO_debug/outside_material/HY201_to_kimodo273_guide.md
+/mnt/afs/UMO_debug/outside_material/HY201_to_kimodo273_guide (1).md
 /mnt/afs/UMO_debug/outside_material/HY201_to_kimodo273_guide.pdf
 ```
 
@@ -35,6 +36,7 @@ This conversion repo:
 
 ```text
 /mnt/afs/UMO_debug/hy201_to_kimodo273
+remote target: https://github.com/CHDTevior/HY201_to_K273.git
 ```
 
 ## Representation Verdict
@@ -82,12 +84,56 @@ XZ ground
 +Z forward
 ```
 
+This is explicit in the official Kimodo code/docs, not only inferred from the
+paper: `kimodo/exports/smplx.py` describes Kimodo output as Y-up and +Z
+forward, and `docs/source/key_concepts/constraints.md` says
+`first_heading_angle=0` faces +Z. The converter also follows Kimodo's official
+heading definition: `global_root_heading` is computed from the hip vector by
+`KimodoMotionRep`, not copied from HY root yaw.
+
+Small rest-pose nuance: with identity local rotations, Kimodo SMPLX22 FK gives a
+hip-based heading near zero but not exactly zero (`~0.049 rad`, about 2.8
+degrees) because the neutral hip offsets are not perfectly symmetric in the
+heading formula. This does not change the coordinate convention; it just means
+we should not use exact hip-derived rest heading as the sole proof of facing.
+
 Rest-pose caveat: HY WoodenMesh and Kimodo SMPLX22 neutral joints are not
 identical skeleton assets. They share order/topology and canonical orientation,
 but limb proportions and neutral joint offsets differ. Therefore the converter
 uses HY201 rotations/translations as source motion and lets official Kimodo
 SMPLX22 FK regenerate Kimodo positions, velocities, heading, smooth root, and
 contacts.
+
+## Raw Archive vs Kimodo Training Canonicalization
+
+The converted dataset in this report is raw Kimodo273:
+
+```text
+KimodoMotionRep(..., to_canonicalize=False)
+```
+
+This preserves source HY201 root translations and source initial headings, which
+is useful for representation-level auditing and side-by-side visual checks.
+
+There are two different design choices that should not be mixed:
+
+```text
+1. Frame-wise joint-position frame:
+   Kimodo does not express every frame's joint positions in a root-heading-local
+   frame. It keeps the position channels in the smooth-root/world mixed frame,
+   avoiding discontinuities when heading flips quickly.
+
+2. Sequence-level origin and initial heading:
+   Kimodo uses a frame-0 canonical root XZ origin. The official canonicalize()
+   helper rotates frame-0 heading to zero and translates frame-0 root XZ to
+   zero. The model path can then use randomized or user-specified initial
+   heading through first_heading_angle; 0 radians means facing +Z.
+```
+
+So the raw archive is a correct HY201 -> Kimodo273 representation conversion.
+A strict Kimodo-style training dataset should be made as a separate
+canonicalized/augmented variant or canonicalized inside the downstream
+dataloader, with `first_heading_angle` handled explicitly.
 
 ## Critical 6D Detail
 
@@ -266,6 +312,63 @@ hy_aux_vs_kimodo_local_pos_l2_p95: 0.4581 m
 
 This remains an expected skeleton/rest-pose asset mismatch and is not treated
 as a failure.
+
+## Full Semantic QA
+
+Command:
+
+```bash
+cd /mnt/afs/UMO_debug/hy201_to_kimodo273
+bash scripts/semantic_audit_motionfix_full.sh
+```
+
+Audit JSON:
+
+```text
+/mnt/afs/UMO_debug/eval_runs/hy201_to_kimodo273_motionfix_full/semantic_audit_summary.json
+```
+
+What this verifies:
+
+```text
+official slice order == repo slice order
+saved full feature == official KimodoMotionRep output
+smooth_root y == source root y
+heading == official hip-vector heading
+local_joints_positions xz + smooth_root xz == global FK positions xz
+local_joints_positions y == global FK positions y
+global_rot_data == official Kimodo cont6d global rotations
+velocities == official global finite-difference velocities
+foot_contacts == official height/speed contact detector
+```
+
+Key results:
+
+```text
+files_checked: 13460
+frames_checked: 1489149
+bad_shape: []
+non_finite: []
+missing_source_files: []
+slice_matches_official: true
+saved_vs_official_full_feature_abs_err_max: 0.0
+smooth_root_saved_vs_recomputed_abs_err_max: 0.0
+smooth_root_y_vs_source_root_y_abs_err_max: 0.0
+heading_saved_vs_hips_recomputed_abs_err_max: 0.0
+heading_norm_abs_err_max: 4.5053e-08
+local_joint_pos_saved_vs_recomputed_abs_err_max: 0.0
+local_joint_pos_xz_plus_smooth_root_vs_global_pos_abs_err_max: 2.3842e-07
+local_joint_pos_y_vs_global_y_abs_err_max: 0.0
+global_rot6d_saved_vs_official_cont6d_abs_err_max: 0.0
+global_rot_saved_vs_fk_global_rot_abs_err_max: 4.7718e-07
+velocity_saved_vs_global_finite_diff_abs_err_max: 0.0
+foot_contact_saved_vs_official_detector_abs_err_max: 0.0
+foot_contact_non_binary_frames: 0
+```
+
+Semantic conclusion: every stored channel follows official Kimodo SMPLX22
+semantics and coordinate convention. The archive is raw
+`to_canonicalize=False`, Y-up, XZ-ground, +Z-forward reference, meters.
 
 ## Smoke Numeric QA
 

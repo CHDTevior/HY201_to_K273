@@ -11,6 +11,7 @@ from typing import Any, Iterable
 import numpy as np
 
 from .geometry import DIM_KIMODO273
+from .geometry import K_FOOT_CONTACT_SLICE
 
 
 DEFAULT_KIMODO273_ROOT = Path("/mnt/afs/mogo_base/datasets/MotionFix/kimodo273_from_hy201_smplx22")
@@ -63,6 +64,7 @@ class Kimodo273MotionDataset:
         split: str | None = None,
         manifest_path: str | Path | None = None,
         normalize: bool = False,
+        normalize_contacts: bool = False,
         mean_path: str | Path | None = None,
         std_path: str | Path | None = None,
         dtype: np.dtype | str = np.float32,
@@ -89,6 +91,7 @@ class Kimodo273MotionDataset:
         self.records = records
 
         self.normalize = normalize
+        self.normalize_contacts = normalize_contacts
         self.mean: np.ndarray | None = None
         self.std: np.ndarray | None = None
         if normalize:
@@ -112,6 +115,9 @@ class Kimodo273MotionDataset:
         if self.normalize:
             assert self.mean is not None and self.std is not None
             motion = ((motion - self.mean) / self.std).astype(self.dtype, copy=False)
+            if not self.normalize_contacts:
+                raw_motion = np.load(record.path).astype(self.dtype, copy=False)
+                motion[:, K_FOOT_CONTACT_SLICE] = raw_motion[:, K_FOOT_CONTACT_SLICE]
         return {
             "motion": motion,
             "length": int(motion.shape[0]),
@@ -162,13 +168,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--split", type=str, default="train", choices=["train", "val", "test", "all"])
     parser.add_argument("--index", type=int, default=0)
     parser.add_argument("--normalize", action="store_true")
+    parser.add_argument("--normalize-contacts", action="store_true")
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
     split = None if args.split == "all" else args.split
-    dataset = Kimodo273MotionDataset(args.root, split=split, normalize=args.normalize)
+    dataset = Kimodo273MotionDataset(
+        args.root,
+        split=split,
+        normalize=args.normalize,
+        normalize_contacts=args.normalize_contacts,
+    )
     item = dataset[args.index]
     motion = item["motion"]
     summary = {
