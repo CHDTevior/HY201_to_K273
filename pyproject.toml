@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hy201-to-kimodo273"
+version = "0.1.0"
+description = "Convert HY-Motion 201D o6dp clips to Kimodo SMPLX22 273D features."
+requires-python = ">=3.10"
+dependencies = [
+  "numpy",
+  "torch",
+  "einops",
+  "scipy",
+  "tqdm",
+  "matplotlib",
+  "imageio",
+]
+
+[tool.setuptools.packages.find]
+include = ["hy201_to_kimodo273*"]
