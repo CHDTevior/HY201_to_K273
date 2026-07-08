@@ -24,12 +24,14 @@ Source HY201 dataset:
 
 ```text
 /mnt/afs/mogo_base/datasets/MotionFix/hymotion201_o6dp_hml272
+/mnt/afs/mogo_base/datasets/HumanML3D/hymotion201_o6dp_hml272
 ```
 
 Converted Kimodo273 dataset:
 
 ```text
 /mnt/afs/mogo_base/datasets/MotionFix/kimodo273_from_hy201_smplx22
+/mnt/afs/mogo_base/datasets/HumanML3D/kimodo273_from_hy201_smplx22
 ```
 
 This conversion repo:
@@ -456,9 +458,154 @@ WoodenMesh as expected.
 ## Handoff Verdict
 
 The current MotionFix HY201 -> Kimodo273 pipeline is ready for downstream use
-or for packaging into a remote HY201-to-Kimodo repository. The data path to use
-is:
+or for packaging into a remote HY201-to-Kimodo repository. The MotionFix data
+path to use is:
 
 ```text
 /mnt/afs/mogo_base/datasets/MotionFix/kimodo273_from_hy201_smplx22
 ```
+
+## HumanML3D Full Conversion
+
+HumanML3D HY201 was converted with the same raw Kimodo273 contract and the same
+code path:
+
+```bash
+cd /mnt/afs/UMO_debug/hy201_to_kimodo273
+bash scripts/convert_humanml3d_full.sh
+```
+
+Input and output:
+
+```text
+source: /mnt/afs/mogo_base/datasets/HumanML3D/hymotion201_o6dp_hml272
+target: /mnt/afs/mogo_base/datasets/HumanML3D/kimodo273_from_hy201_smplx22
+manifest: /mnt/afs/mogo_base/datasets/HumanML3D/kimodo273_from_hy201_smplx22/manifest.jsonl
+summary: /mnt/afs/mogo_base/datasets/HumanML3D/kimodo273_from_hy201_smplx22/conversion_summary.json
+stats: /mnt/afs/mogo_base/datasets/HumanML3D/kimodo273_from_hy201_smplx22/stats/Mean.npy
+stats: /mnt/afs/mogo_base/datasets/HumanML3D/kimodo273_from_hy201_smplx22/stats/Std.npy
+```
+
+Conversion summary:
+
+```text
+files_converted: 26846
+frames_converted: 5945004
+split train/val/test: 21466 / 1338 / 4042
+shape per clip: [T,273]
+fps: 30
+disk size: 6.2G
+stats Mean.npy shape: (273,), float32
+stats Std.npy shape: (273,), float32
+Std min/max: 0.0277491 / 0.8954669
+```
+
+Four HumanML3D clips trigger a smooth-root fallback:
+
+```text
+motion_data/000990.npy
+motion_data/005836.npy
+motion_data/M000990.npy
+motion_data/M005836.npy
+```
+
+These clips are 3-frame edge cases where Kimodo's official ADMM smooth-root
+sparse solver raises `Factor is exactly singular`. For those clips only, root
+XZ is left unsmoothed while root Y is preserved exactly. The fallback is
+recorded per file in `manifest.jsonl` and summarized in
+`conversion_summary.json`. The rest of the 273D feature construction still uses
+official Kimodo FK, hip-vector heading, velocity, contact, and cont6d logic.
+
+## HumanML3D QA
+
+Dataset loader checks:
+
+```bash
+cd /mnt/afs/UMO_debug/hy201_to_kimodo273
+PYTHONPATH=. /root/miniconda3/envs/mogo/bin/python -m hy201_to_kimodo273.dataset \
+  --root /mnt/afs/mogo_base/datasets/HumanML3D/kimodo273_from_hy201_smplx22 \
+  --split train --index 0
+```
+
+Observed split sizes:
+
+```text
+train: 21466
+val: 1338
+test: 4042
+```
+
+Full numeric audit:
+
+```bash
+cd /mnt/afs/UMO_debug/hy201_to_kimodo273
+bash scripts/audit_humanml3d_full.sh
+```
+
+Audit output:
+
+```text
+/mnt/afs/UMO_debug/eval_runs/hy201_to_kimodo273_humanml3d_full/audit_summary.json
+```
+
+Key numeric results:
+
+```text
+files_checked: 26846
+frames_checked: 5945004
+bad_shape: []
+non_finite: []
+global_min/max: -15.0565 / 20.0993
+abs_max: 20.0993
+heading_norm_abs_err_max: 4.5068e-08
+global_rot_orthogonality_abs_err_max: 1.1102e-15
+foot_contact_min/max: 0.0 / 1.0
+foot_contact_non_binary_frames: 0
+inverse_root_abs_err_max: 0.0
+inverse_source_root_abs_err_max: 3.7253e-09
+inverse_local_rot_abs_err_max: 4.7684e-07
+inverse_pos_rotation_vs_position_abs_err_max: 9.5367e-07
+```
+
+Full semantic audit:
+
+```bash
+cd /mnt/afs/UMO_debug/hy201_to_kimodo273
+bash scripts/semantic_audit_humanml3d_full.sh
+```
+
+Audit output:
+
+```text
+/mnt/afs/UMO_debug/eval_runs/hy201_to_kimodo273_humanml3d_full/semantic_audit_summary.json
+```
+
+Key semantic results:
+
+```text
+files_checked: 26846
+frames_checked: 5945004
+bad_shape: []
+non_finite: []
+missing_source_files: []
+slice_matches_official: true
+saved_vs_recomputed_full_feature_abs_err_max: 0.0
+smooth_root_saved_vs_recomputed_abs_err_max: 0.0
+smooth_root_y_vs_source_root_y_abs_err_max: 0.0
+heading_saved_vs_hips_recomputed_abs_err_max: 0.0
+heading_norm_abs_err_max: 4.5068e-08
+local_joint_pos_saved_vs_recomputed_abs_err_max: 0.0
+local_joint_pos_xz_plus_smooth_root_vs_global_pos_abs_err_max: 4.7684e-07
+local_joint_pos_y_vs_global_y_abs_err_max: 0.0
+global_rot6d_saved_vs_official_cont6d_abs_err_max: 0.0
+global_rot_saved_vs_fk_global_rot_abs_err_max: 5.0097e-07
+velocity_saved_vs_global_finite_diff_abs_err_max: 0.0
+foot_contact_saved_vs_official_detector_abs_err_max: 0.0
+foot_contact_non_binary_frames: 0
+smooth_root_fallback_files: 4
+```
+
+HumanML3D semantic conclusion: the converted archive follows the same raw
+Kimodo273 representation as MotionFix: Y-up, XZ-ground, +Z-forward reference,
+official SMPLX22 first-22 joints, hip-vector heading, and
+`to_canonicalize=False`.

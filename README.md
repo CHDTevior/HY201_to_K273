@@ -13,6 +13,7 @@ https://github.com/CHDTevior/HY201_to_K273.git
 
 source HY201 data:
 /mnt/afs/mogo_base/datasets/MotionFix/hymotion201_o6dp_hml272
+/mnt/afs/mogo_base/datasets/HumanML3D/hymotion201_o6dp_hml272
 
 reference Kimodo repo:
 /mnt/afs/UMO_debug/outside_material/kimodo
@@ -23,6 +24,9 @@ target smoke output:
 
 target full MotionFix output:
 /mnt/afs/mogo_base/datasets/MotionFix/kimodo273_from_hy201_smplx22
+
+target full HumanML3D output:
+/mnt/afs/mogo_base/datasets/HumanML3D/kimodo273_from_hy201_smplx22
 ```
 
 ## Representation Contract
@@ -252,17 +256,54 @@ splits: train=10774, val=660, test=2026
 stats: /mnt/afs/mogo_base/datasets/MotionFix/kimodo273_from_hy201_smplx22/stats/{Mean.npy,Std.npy}
 ```
 
+HumanML3D HY201 has also been fully converted to the same raw Kimodo273
+contract:
+
+```bash
+cd /mnt/afs/UMO_debug/hy201_to_kimodo273
+bash scripts/convert_humanml3d_full.sh
+```
+
+Current HumanML3D conversion summary:
+
+```text
+source: /mnt/afs/mogo_base/datasets/HumanML3D/hymotion201_o6dp_hml272
+target: /mnt/afs/mogo_base/datasets/HumanML3D/kimodo273_from_hy201_smplx22
+files: 26846
+frames: 5945004
+splits: train=21466, val=1338, test=4042
+stats: /mnt/afs/mogo_base/datasets/HumanML3D/kimodo273_from_hy201_smplx22/stats/{Mean.npy,Std.npy}
+smooth_root_fallback_files: 4
+```
+
+The four HumanML3D fallback clips are 3-frame edge cases where Kimodo's
+official smooth-root sparse solver returns `Factor is exactly singular`:
+
+```text
+motion_data/000990.npy
+motion_data/005836.npy
+motion_data/M000990.npy
+motion_data/M005836.npy
+```
+
+For these clips only, the converter keeps root XZ unsmoothed and preserves root
+Y exactly. All other Kimodo273 channels still use official Kimodo FK, heading,
+velocity, contact, and cont6d logic, and the fallback is recorded in
+`manifest.jsonl` and `conversion_summary.json`.
+
 Full numeric audit:
 
 ```bash
 cd /mnt/afs/UMO_debug/hy201_to_kimodo273
 bash scripts/audit_motionfix_full.sh
+bash scripts/audit_humanml3d_full.sh
 ```
 
 Full audit output:
 
 ```text
 /mnt/afs/UMO_debug/eval_runs/hy201_to_kimodo273_motionfix_full/audit_summary.json
+/mnt/afs/UMO_debug/eval_runs/hy201_to_kimodo273_humanml3d_full/audit_summary.json
 ```
 
 Key full-QA result:
@@ -279,6 +320,54 @@ inverse_local_rot_abs_err_max: 4.7684e-07
 inverse_pos_rotation_vs_position_abs_err_max: 7.7486e-07
 ```
 
+HumanML3D full-QA result:
+
+```text
+files_checked: 26846
+frames_checked: 5945004
+bad_shape: []
+non_finite: []
+heading_norm_abs_err_max: 4.5068e-08
+global_rot_orthogonality_abs_err_max: 1.1102e-15
+foot_contact_min/max: 0.0 / 1.0
+foot_contact_non_binary_frames: 0
+inverse_source_root_abs_err_max: 3.7253e-09
+inverse_local_rot_abs_err_max: 4.7684e-07
+inverse_pos_rotation_vs_position_abs_err_max: 9.5367e-07
+```
+
+HumanML3D full semantic audit:
+
+```bash
+cd /mnt/afs/UMO_debug/hy201_to_kimodo273
+bash scripts/semantic_audit_humanml3d_full.sh
+```
+
+Output:
+
+```text
+/mnt/afs/UMO_debug/eval_runs/hy201_to_kimodo273_humanml3d_full/semantic_audit_summary.json
+```
+
+Key semantic result:
+
+```text
+files_checked: 26846
+frames_checked: 5945004
+slice_matches_official: true
+saved_vs_recomputed_full_feature_abs_err_max: 0.0
+smooth_root_saved_vs_recomputed_abs_err_max: 0.0
+smooth_root_y_vs_source_root_y_abs_err_max: 0.0
+heading_saved_vs_hips_recomputed_abs_err_max: 0.0
+local_joint_pos_saved_vs_recomputed_abs_err_max: 0.0
+local_joint_pos_xz_plus_smooth_root_vs_global_pos_abs_err_max: 4.7684e-07
+local_joint_pos_y_vs_global_y_abs_err_max: 0.0
+global_rot6d_saved_vs_official_cont6d_abs_err_max: 0.0
+velocity_saved_vs_global_finite_diff_abs_err_max: 0.0
+foot_contact_saved_vs_official_detector_abs_err_max: 0.0
+smooth_root_fallback_files: 4
+```
+
 ## Dataset Loader
 
 ```python
@@ -291,6 +380,16 @@ dataset = Kimodo273MotionDataset(
 )
 item = dataset[0]
 motion = item["motion"]  # [T, 273], float32
+```
+
+Use the same loader for HumanML3D:
+
+```python
+dataset = Kimodo273MotionDataset(
+    "/mnt/afs/mogo_base/datasets/HumanML3D/kimodo273_from_hy201_smplx22",
+    split="train",
+    normalize=False,
+)
 ```
 
 For PyTorch:

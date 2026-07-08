@@ -22,6 +22,7 @@ from .geometry import (
     kimodo_cont6d_to_matrix,
     split_kimodo273,
 )
+from .convert import build_kimodo273_tensors
 from .kimodo_bridge import DEFAULT_KIMODO_ROOT, load_kimodo_motion_rep
 
 
@@ -100,6 +101,7 @@ def semantic_audit_tree(
             "raw_archive": "to_canonicalize=False",
         },
         "saved_vs_official_full_feature_abs_err_max": 0.0,
+        "saved_vs_recomputed_full_feature_abs_err_max": 0.0,
         "smooth_root_saved_vs_recomputed_abs_err_max": 0.0,
         "smooth_root_y_vs_source_root_y_abs_err_max": 0.0,
         "heading_saved_vs_hips_recomputed_abs_err_max": 0.0,
@@ -112,14 +114,11 @@ def semantic_audit_tree(
         "velocity_saved_vs_global_finite_diff_abs_err_max": 0.0,
         "foot_contact_saved_vs_official_detector_abs_err_max": 0.0,
         "foot_contact_non_binary_frames": 0,
+        "smooth_root_fallback_files": 0,
+        "smooth_root_fallback_examples": [],
+        "velocity_single_frame_fallback_files": 0,
         "first_heading_zero_forward_vector": [0.0, 0.0, 1.0],
     }
-
-    from kimodo.geometry import matrix_to_cont6d
-    from kimodo.motion_rep.feature_utils import compute_heading_angle, compute_vel_xyz
-    from kimodo.motion_rep.feet import foot_detect_from_pos_and_vel
-    from kimodo.motion_rep.smooth_root import get_smooth_root_pos
-    from kimodo.skeleton.kinematics import fk
 
     for path in tqdm(files, desc="Semantic audit"):
         saved = np.load(path)
@@ -141,41 +140,40 @@ def semantic_audit_tree(
         root_pos = torch.from_numpy(root_pos_np[None]).to(dtype=torch.float32)
 
         with torch.no_grad():
-            lengths = torch.tensor([root_pos.shape[1]], device=root_pos.device)
-            global_rots, global_pos, local_origin = fk(local_rot, root_pos, skeleton)
-            smooth_root = get_smooth_root_pos(root_pos)
-            heading_angle = compute_heading_angle(global_pos, skeleton)
-            heading = torch.stack([torch.cos(heading_angle), torch.sin(heading_angle)], dim=-1)
-            hips_offset = root_pos - smooth_root
-            hips_offset[..., 1] = root_pos[..., 1]
-            local_pos = local_origin + hips_offset[:, :, None]
-            velocities = compute_vel_xyz(global_pos, fps, lengths=lengths)
-            contacts = foot_detect_from_pos_and_vel(global_pos, velocities, skeleton, 0.15, 0.10)
-            global_rot_6d = matrix_to_cont6d(global_rots)
-            official_full = motion_rep(
-                local_rot,
-                root_pos,
-                to_normalize=False,
-                to_canonicalize=False,
-            )
+            recomputed_full, components, info = build_kimodo273_tensors(local_rot, root_pos, motion_rep)
 
-        official_np = official_full.detach().cpu().numpy()[0].astype(np.float64)
+        if info.get("smooth_root_fallback"):
+            summary["smooth_root_fallback_files"] += 1
+            if len(summary["smooth_root_fallback_examples"]) < 20:
+                summary["smooth_root_fallback_examples"].append(
+                    {
+                        "output": str(path),
+                        "source": str(source_path),
+                        "reason": str(info.get("smooth_root_fallback_reason")),
+                    }
+                )
+        if info.get("velocity_single_frame_fallback"):
+            summary["velocity_single_frame_fallback_files"] += 1
+
+        recomputed_np = recomputed_full.detach().cpu().numpy()[0].astype(np.float64)
         saved_np = saved.astype(np.float64, copy=False)
         channels = split_kimodo273(saved_np)
-        n = min(saved_np.shape[0], official_np.shape[0])
+        n = min(saved_np.shape[0], recomputed_np.shape[0])
         saved_np = saved_np[:n]
-        official_np = official_np[:n]
+        recomputed_np = recomputed_np[:n]
 
-        smooth_np = smooth_root.detach().cpu().numpy()[0][:n]
-        heading_np = heading.detach().cpu().numpy()[0][:n]
-        local_pos_np = local_pos.detach().cpu().numpy()[0][:n]
-        global_pos_np = global_pos.detach().cpu().numpy()[0][:n]
-        global_rot_np = global_rots.detach().cpu().numpy()[0][:n]
-        global_rot_6d_np = global_rot_6d.detach().cpu().numpy()[0][:n]
-        velocity_np = velocities.detach().cpu().numpy()[0][:n]
-        contacts_np = contacts.detach().cpu().numpy()[0][:n]
+        smooth_np = components["smooth_root_pos"].detach().cpu().numpy()[0][:n]
+        heading_np = components["global_root_heading"].detach().cpu().numpy()[0][:n]
+        local_pos_np = components["local_joints_positions"].detach().cpu().numpy()[0][:n]
+        global_pos_np = components["global_joints_positions"].detach().cpu().numpy()[0][:n]
+        global_rot_np = components["global_joints_rots"].detach().cpu().numpy()[0][:n]
+        global_rot_6d_np = components["global_rot_data"].detach().cpu().numpy()[0][:n]
+        velocity_np = components["velocities"].detach().cpu().numpy()[0][:n]
+        contacts_np = components["foot_contacts"].detach().cpu().numpy()[0][:n]
 
-        _update_max(summary, "saved_vs_official_full_feature_abs_err_max", _max_abs(saved_np, official_np))
+        full_feature_err = _max_abs(saved_np, recomputed_np)
+        _update_max(summary, "saved_vs_official_full_feature_abs_err_max", full_feature_err)
+        _update_max(summary, "saved_vs_recomputed_full_feature_abs_err_max", full_feature_err)
         _update_max(
             summary,
             "smooth_root_saved_vs_recomputed_abs_err_max",

@@ -54,6 +54,37 @@ def read_manifest(root: Path, manifest_path: Path | None = None) -> list[Kimodo2
     return rows
 
 
+def _read_split_ids(root: Path, split: str) -> set[str] | None:
+    candidates = [
+        root / "split_existing" / f"{split}.txt",
+        root / "splits" / f"{split}.txt",
+        root / f"{split}.txt",
+    ]
+    for path in candidates:
+        if path.is_file():
+            ids = set()
+            with path.open("r", encoding="utf-8") as handle:
+                for line in handle:
+                    value = line.strip()
+                    if value:
+                        ids.add(Path(value).stem)
+            return ids
+    return None
+
+
+def _filter_records_by_split(root: Path, records: list[Kimodo273Record], split: str | None) -> list[Kimodo273Record]:
+    if split is None:
+        return records
+    prefix = f"{split}/"
+    prefix_records = [record for record in records if record.relative_path.startswith(prefix)]
+    if prefix_records:
+        return prefix_records
+    split_ids = _read_split_ids(root, split)
+    if split_ids is not None:
+        return [record for record in records if Path(record.relative_path).stem in split_ids]
+    return []
+
+
 class Kimodo273MotionDataset:
     """Map-style dataset for raw or normalized Kimodo273 feature clips."""
 
@@ -78,14 +109,12 @@ class Kimodo273MotionDataset:
         manifest = Path(manifest_path).expanduser().resolve() if manifest_path else self.root / "manifest.jsonl"
         if manifest.is_file():
             records = read_manifest(self.root, manifest)
-            if split is not None:
-                prefix = f"{split}/"
-                records = [record for record in records if record.relative_path.startswith(prefix)]
         else:
             records = [
                 Kimodo273Record(path=path, relative_path=str(path.relative_to(self.root)))
                 for path in _iter_npy_files(self.root, split)
             ]
+        records = _filter_records_by_split(self.root, records, split)
         if not records:
             raise RuntimeError(f"No Kimodo273 .npy clips found under {self.root} for split={split!r}")
         self.records = records
